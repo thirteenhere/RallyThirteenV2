@@ -63,10 +63,10 @@ h3{margin:14px 0 8px;font-size:13px;letter-spacing:2px;text-transform:uppercase;
 #tR{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom))}
 #tG{position:fixed;left:10px;top:calc(84px + env(safe-area-inset-top))}
 #tB{position:fixed;left:16px;bottom:calc(18px + env(safe-area-inset-bottom))}
-#gfx{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:7px;max-width:860px;width:100%}
-#gfx label{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);
+.gfxGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:7px;max-width:860px;width:100%}
+.gfxGrid label{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);
  border-radius:12px;padding:8px 10px;font-size:13px;font-weight:750;cursor:pointer;text-align:left}
-#gfx input{width:18px;height:18px;accent-color:#f59e0b;flex:none}
+.gfxGrid input{width:18px;height:18px;accent-color:#f59e0b;flex:none}
 .sectBtn{pointer-events:auto;cursor:pointer;width:min(860px,100%);margin-top:12px;border:2px solid rgba(255,255,255,.35);
  background:rgba(255,255,255,.14);backdrop-filter:blur(10px);color:#fff;border-radius:16px;
  padding:13px 16px;font-weight:900;font-size:16px;text-align:left;display:flex;justify-content:space-between}
@@ -81,7 +81,7 @@ h3{margin:14px 0 8px;font-size:13px;letter-spacing:2px;text-transform:uppercase;
  <button id="exitBtn">⬅ Exit</button><button id="fsBtn" title="Fullscreen">⛶</button>
  <button id="setBtn" title="Settings">⚙️</button><button id="autoBtn" title="Auto acceleration">🚀</button>
  <div id="setPanel">
-  <button id="setClose" title="Close settings">✕</button><div id="gfxSlot"></div>
+  <button id="setClose" title="Close settings">✕</button><div id="gfxSlot"><div class="gfxGrid" id="gfxSettings"></div></div>
   <label>Button <select id="btnPick">
    <option value="tL">◀ Left</option><option value="tR">▶ Right</option>
    <option value="tG">▲ Forward</option><option value="tB">▼ Reverse</option>
@@ -112,7 +112,7 @@ h3{margin:14px 0 8px;font-size:13px;letter-spacing:2px;text-transform:uppercase;
  <button class="sectBtn" id="stagesBtn"><span>🗺️ Stage — all unlocked</span><span>▾</span></button>
  <div class="panel" id="stagesPanel"><div class="row" id="stages"></div></div>
  <button class="sectBtn" id="gfxBtn"><span>✨ Graphics keywords (11)</span><span>▾</span></button>
- <div class="panel" id="gfxPanel"><div id="gfx"></div></div>
+ <div class="panel" id="gfxPanel"><div class="gfxGrid" id="gfx"></div></div>
  <button id="start">🏁 START RACE</button>
  <div class="keys">⌨️ WASD / arrows drive · Space handbrake · C camera · R reset · Esc menu<br>
  📱 Touch buttons on phone · 3 laps · beat your best time</div>
@@ -126,7 +126,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-const RALLY_BUILD='jolt-fastnoise-v2-lighting';
+const RALLY_BUILD='jolt-fastnoise-v2-gfxmenu-fps';
 const CARS=[
  {id:'hatch',name:'🐣 Pocket Hatch',desc:'Balanced · grippy',color:0x2563eb,top:42,acc:24,grip:2.6,scale:1},
  {id:'buggy',name:'🏜️ Dune Buggy',desc:'Light · drifty',color:0xf59e0b,top:46,acc:28,grip:2.0,scale:.92},
@@ -162,6 +162,7 @@ function sect(btnId,panelId,label){
 const setCarsLabel=sect('carsBtn','carsPanel','🚗 Car: ');
 const setStagesLabel=sect('stagesBtn','stagesPanel','🗺️ Stage: ');
 sect('gfxBtn','gfxPanel','✨ Graphics keywords (11)');
+if(new URLSearchParams(location.search).has('gfxmenu'))document.getElementById('gfxBtn').click();
 picks(carsEl,CARS,()=>carDef,v=>{carDef=v;setCarsLabel(v.name)});
 picks(stagesEl,STAGES,()=>stageDef,v=>{stageDef=v;setStagesLabel(v.name)});
 setCarsLabel(carDef.name);setStagesLabel(stageDef.name);
@@ -182,15 +183,24 @@ const GFX=[
  ['ripple','7. Ripple simulation'],['smoke','8. Volumetric smoke'],
  ['haze','9. Heat haze distortion'],['rays','10. God rays'],
  ['mblur','11. Per-object motion blur']];
-const gfxOn={};GFX.forEach(([k])=>gfxOn[k]=false);
-const gfxEl=document.getElementById('gfx');
-GFX.forEach(([k,label])=>{const l=document.createElement('label');
- l.innerHTML=`<input type="checkbox"> ${label}`;
- l.querySelector('input').onchange=e=>{gfxOn[k]=e.target.checked;applyGfx()};
- gfxEl.appendChild(l)});
+const gfxOn={};GFX.forEach(([k])=>gfxOn[k]=(k==='photo'||k==='smoke')); // defaults: 1 + 8 on
+try{const saved=JSON.parse(localStorage.getItem('rally-gfx-v2-2')||'null');
+ if(saved)GFX.forEach(([k])=>{if(k in saved)gfxOn[k]=!!saved[k]})}catch(_){}
+const gfxInputs={};
+for(const elId of['gfx','gfxSettings']){
+ const gfxEl=document.getElementById(elId);
+ GFX.forEach(([k,label])=>{const l=document.createElement('label');
+  l.innerHTML=`<input type="checkbox"> ${label}`;
+  const inp=l.querySelector('input');inp.checked=gfxOn[k];
+  (gfxInputs[k]=gfxInputs[k]||[]).push(inp);
+  inp.onchange=e=>{gfxOn[k]=e.target.checked;
+   for(const o of gfxInputs[k])o.checked=gfxOn[k];
+   try{localStorage.setItem('rally-gfx-v2-2',JSON.stringify(gfxOn))}catch(_){}
+   applyGfx()};
+  gfxEl.appendChild(l)})}
 
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=stageDef.light.exposure;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -199,7 +209,7 @@ const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(62,innerW
 const hemi=new THREE.HemisphereLight(0xdff2ff,0x6b7a52,1.05);scene.add(hemi);
 const ambient=new THREE.AmbientLight(0xbfd4e6,.16);scene.add(ambient);
 const sun=new THREE.DirectionalLight(0xfff2d8,2.55);sun.position.set(42,96,28);sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048);
+const SHADOW_MAP=innerWidth<900?1024:1536;sun.shadow.mapSize.set(SHADOW_MAP,SHADOW_MAP);
 Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:8,far:260});
 sun.shadow.bias=-0.00018;sun.shadow.normalBias=.045;sun.shadow.radius=4;
 scene.add(sun);scene.add(sun.target);
@@ -236,6 +246,7 @@ for(const[l,rad,map]of[[sunMid,110,1024],[sunFar,260,1024]]){
 const cubeRT=new THREE.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
 const cubeCam=new THREE.CubeCamera(.5,420,cubeRT);scene.add(cubeCam);
 let frameNo=0;
+const _v1=new THREE.Vector3(),_v2=new THREE.Vector3(),_v3=new THREE.Vector3(),_v4=new THREE.Vector3(),_sunDir=new THREE.Vector3(0,1,0);
 // post: heat haze + god rays
 const postMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,
  uniforms:{tDiffuse:{value:null},time:{value:0},speed:{value:0},
@@ -262,7 +273,7 @@ try{
   {samples:innerWidth<900?2:4,type:THREE.HalfFloatType}));
  composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);
  composer.addPass(new RenderPass(scene,camera));
- bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.22,.62,.88);
+ bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth>>1,innerHeight>>1),.22,.62,.88);
  composer.addPass(bloomPass);
  postPass=new ShaderPass(postMat);composer.addPass(postPass);
  composer.addPass(new OutputPass());
@@ -285,7 +296,7 @@ function applyStageLighting(){
  if(archBulbMat)archBulbMat.emissiveIntensity=stageDef.night?3.4:.75;
 }
 function updateSun(p){
- const d=new THREE.Vector3(...stageDef.light.sunDir).normalize();
+ const d=_sunDir.set(...stageDef.light.sunDir).normalize();
  for(const[l,dist]of[[sun,135],[sunMid,170],[sunFar,230]]){
   l.position.copy(p).addScaledVector(d,dist);l.target.position.copy(p);
   l.target.updateMatrixWorld()}}
@@ -305,13 +316,13 @@ function applyGfx(){
 function renderFrame(){
  frameNo++;
  if(gfxOn.reflect&&car&&frameNo%6===0){
-  cubeCam.position.copy(car.group.position).add(new THREE.Vector3(0,1.6,0));
+  cubeCam.position.copy(car.group.position);cubeCam.position.y+=1.6;
   car.group.visible=false;if(ghost)ghost.visible=false;
   cubeCam.update(renderer,scene);
   car.group.visible=true;if(ghost)ghost.visible=gfxOn.mblur}
  postUniforms.time.value=performance.now()/1000;
  postUniforms.speed.value=car?Math.min(vel.length()/46,1):0;
- const sp=new THREE.Vector3().copy(sun.position).project(camera);
+ const sp=_v4.copy(sun.position).project(camera);
  postUniforms.sunPos.value.set(sp.x*.5+.5,sp.y*.5+.5);
  if(composer&&composerEnabled)composer.render();
  else renderer.render(scene,camera);
@@ -815,7 +826,6 @@ for(const[id,k]of[['tL','l'],['tR','r'],['tG','g'],['tB','b']]){
  el.addEventListener('pointercancel',release);
  el.addEventListener('contextmenu',e=>e.preventDefault())}
 const setPanel=document.getElementById('setPanel');
-document.getElementById('gfxSlot').appendChild(document.getElementById('gfx'));
 let setIdle=null;
 function armSetIdle(){clearTimeout(setIdle);
  setIdle=setTimeout(()=>setPanel.classList.remove('open'),10000)}
@@ -868,7 +878,7 @@ function updateGhost(dt){
  const sp=vel.length();
  ghost.visible=gfxOn.mblur&&racing&&sp>14;
  if(!ghost.visible)return;
- const back=new THREE.Vector3(Math.sin(heading),0,Math.cos(heading));
+ const back=_v1.set(Math.sin(heading),0,Math.cos(heading));
  ghost.position.copy(car.group.position).addScaledVector(back,-sp*.055);
  ghost.rotation.copy(car.group.rotation);ghost.scale.copy(car.group.scale);
  const op=Math.min(.22,(sp-14)/160);
@@ -965,9 +975,10 @@ respawnBtn.addEventListener('click',()=>{
  heading=Math.atan2(tan.x,tan.z);vel.set(0,0,0);
  carY=heightAt(p.x,p.z);carVy=0;syncJoltCar();
  lastT=near.t;respawnBtn.style.display='none'});
-function nearestT(p){let best=0,bd=1e18;
- for(let i=0;i<160;i++){const q=curve.getPointAt(i/160);const d=q.distanceToSquared(p);
-  if(d<bd){bd=d;best=i/160}}return{t:best,dist:Math.sqrt(bd)}}
+function nearestT(p){let best=0,bd=1e18;const n=trackLine.length||1;
+ for(let i=0;i<n;i++){const q=trackLine[i];
+  const dx=q.x-p.x,dz=q.z-p.z,d=dx*dx+dz*dz;
+  if(d<bd){bd=d;best=i/n}}return{t:best,dist:Math.sqrt(bd)}}
 function animate(){
  requestAnimationFrame(animate);
  try{animateFrame()}catch(e){console.warn('frame recovered',e);
@@ -1006,16 +1017,16 @@ function animateFrame(){
   const left=(keys.KeyA||keys.ArrowLeft||touch.l)?1:0;
   const right=(keys.KeyD||keys.ArrowRight||touch.r)?1:0;
   const hand=keys.Space?1:0;
-  const fwd=new THREE.Vector3(Math.sin(heading),0,Math.cos(heading));
+  const fwd=_v1.set(Math.sin(heading),0,Math.cos(heading));
   const speedF=vel.dot(fwd);
   const slip=stageDef.slip||1;
   const steer=(left-right)*1.9*slip*Math.min(1,Math.abs(speedF)/9)*(speedF<0?-1:1);
   heading+=steer*dt*(hand?1.55:1);
-  const nf=new THREE.Vector3(Math.sin(heading),0,Math.cos(heading));
+  const nf=_v2.set(Math.sin(heading),0,Math.cos(heading));
   if(gas)vel.addScaledVector(nf,carDef.acc*dt*(1-Math.max(speedF,0)/carDef.top));
   if(brake)vel.addScaledVector(nf,(speedF>1?-30:-13)*dt);
   // grip: kill sideways velocity
-  const side=new THREE.Vector3(nf.z,0,-nf.x);
+  const side=_v3.set(nf.z,0,-nf.x);
   const lat=vel.dot(side);
   vel.addScaledVector(side,-lat*Math.min(1,carDef.grip*slip*(hand?.32:1)*dt*3.2));
   vel.multiplyScalar(Math.exp(-(gas?.12:.55)*dt));
@@ -1112,7 +1123,7 @@ function animateFrame(){
      document.getElementById('menu').style.display='flex'},3400)}
    else{lap++;msg.textContent='LAP '+lap+' 🏁';setTimeout(()=>{if(racing)msg.textContent=''},1600)}}
   lapEl.textContent=`LAP ${Math.min(lap,3)}/3`;
-  drawMinimap(near);
+  if(frameNo%4===0)drawMinimap(near);
   timeEl.firstChild.textContent=fmt(raceTime);
   speedEl.firstChild.textContent=Math.round(Math.abs(speedF)*3.6);
   {const nowSp=vel.length();
@@ -1126,11 +1137,11 @@ function animateFrame(){
  }
  // camera
  const p=car.group.position;
- const back=new THREE.Vector3(Math.sin(heading),0,Math.cos(heading));
- let want;
- if(camMode===0)want=p.clone().addScaledVector(back,-11.5).add(new THREE.Vector3(0,4.6,0));
- else if(camMode===1)want=p.clone().addScaledVector(back,-6.5).add(new THREE.Vector3(0,2.3,0));
- else want=p.clone().add(new THREE.Vector3(0,42,0.01));
+ const back=_v1.set(Math.sin(heading),0,Math.cos(heading));
+ const want=_v2.copy(p);
+ if(camMode===0){want.addScaledVector(back,-11.5);want.y+=4.6}
+ else if(camMode===1){want.addScaledVector(back,-6.5);want.y+=2.3}
+ else{want.y+=42;want.z+=0.01}
  if(!finite3(camera.position))camera.position.copy(want);
  camera.position.lerp(want,1-Math.exp(-dt*(camMode===2?3:5.5)));
  {const dc=camera.position.distanceTo(p),maxD=camMode===2?48:22;
